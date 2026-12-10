@@ -27,7 +27,7 @@ el("studyForm").addEventListener("submit",async e=>{
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),180000);
  try{
  const response=await fetch("https://berean-api-proxy.ryanclemont123.workers.dev",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-5",max_tokens:4000,messages}),signal:controller.signal});
- const data=await response.json();if(!response.ok||data.error)throw new Error("AI service error ("+String(data.error?.type||response.status).replace(/[^a-zA-Z0-9_]/g,"").slice(0,80)+").");
+ const data=await response.json();if(response.status===429||data.error?.type==="rate_limit_error")throw new Error("AI service error: Study service is busy or a usage limit has been reached. Please try again later.");if(response.status===402||/credit balance|billing|insufficient credits/i.test(String(data.error?.message||"")))throw new Error("AI service error: Study service is temporarily unavailable. Please return later.");if(!response.ok||data.error)throw new Error("AI service error: Study service is temporarily unavailable. Please return later.");
  const answer=Array.isArray(data.content)?data.content.filter(b=>typeof b.text==="string").map(b=>b.text).join("\n").trim():"";if(!answer)throw new Error("No study was returned.");return {answer,stop:data.stop_reason};
  }finally{clearTimeout(timer);}
  }
@@ -45,9 +45,10 @@ el("studyForm").addEventListener("submit",async e=>{
  if(j===2){failure="Continuation limit reached; this module may be incomplete.";break;}
  messages.push({role:"assistant",content:result.answer},{role:"user",content:"Continue directly from the exact stopping point. Do not repeat previous text. Finish the requested module."});
  }
- }catch(err){failure=err.name==="AbortError"?"Request timed out.":err.message.startsWith("AI service error")?err.message:"Request failed.";}
+ }catch(err){failure=err.name==="AbortError"?"Request timed out.":err.message.startsWith("AI service error")?err.message:"The study service is temporarily unavailable. Please try again later."; }
  if(failure)incomplete.push(name);
  completed.push((i+1)+". "+name.toUpperCase()+"\n\n"+parts.join("\n")+(failure?"\n\n[Incomplete: "+failure+"]":""));render();
+ if(failure){for(const [remaining] of selected.slice(i+1))incomplete.push(remaining);break;}
  }
  el("status").textContent=incomplete.length?"Study finished with "+incomplete.length+" incomplete module(s). You can regenerate those separately.":"All "+selected.length+" selected modules completed.";
  }finally{el("generate").disabled=false;actions.forEach(b=>b.disabled=false);}
